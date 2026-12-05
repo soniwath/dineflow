@@ -20,6 +20,8 @@ import ExpiryCellComponent from "@/components/inventory/ExpiryCellComponent";
 import RowActionsComponent from "@/components/inventory/RowActionsComponent";
 import FilterPopoverComponent from "@/components/inventory/FilterPopoverComponent";
 import StatusBadgeComponent from "@/components/StatusBadgeComponent";
+import ViewToggleComponent from "@/components/ViewToggleComponent";
+import PaginationFooterComponent from "@/components/PaginationFooterComponent";
 import ItemFormComponent from "@/components/inventory/ItemFormComponent";
 import FieldComponent from "@/components/FieldComponent";
 import { Badge } from "@/components/ui/badge";
@@ -45,8 +47,6 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  LayoutGrid,
-  List,
   Plus,
   Search,
   Trash2,
@@ -72,7 +72,13 @@ import {
 const MAX_SIZE_B = 5 * 1024 * 1024;
 const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const PAGE_SIZE = 10;
-const AVAILABLE_CATEGORIES = ["Starters", "Mains", "Desserts", "Beverages"];
+const AVAILABLE_CATEGORIES = [
+  "Starters",
+  "Mains",
+  "Sides",
+  "Desserts",
+  "Beverages",
+];
 
 export default function InventoryView() {
   const {
@@ -106,7 +112,7 @@ export default function InventoryView() {
     loadData,
   } = useInventory();
 
-  const loading = isInventoryLoading || isTabLoading;
+  const loading = isInventoryLoading;
 
   const [tab, setTab] = useState("items");
   const [view, setView] = useState<"list" | "card">("list");
@@ -230,15 +236,20 @@ export default function InventoryView() {
     setDeleteOpen(true);
   };
 
-  function handleSave(input: ItemInput) {
-    if (editing) void updateItem(editing.id, input);
-    else void addItem(input);
-    setFormOpen(false);
+  async function handleSave(input: ItemInput) {
+    const ok = editing
+      ? await updateItem(editing.id, input)
+      : await addItem(input);
+    if (ok) setFormOpen(false);
   }
 
-  function confirmDelete() {
-    if (deleting) void removeItem(deleting.id);
-    setDeleteOpen(false);
+  async function confirmDelete() {
+    if (!deleting) {
+      setDeleteOpen(false);
+      return;
+    }
+    const ok = await removeItem(deleting.id);
+    if (ok) setDeleteOpen(false);
   }
 
   // Supplier Dialog States
@@ -276,7 +287,7 @@ export default function InventoryView() {
     setSupplierDeleteOpen(true);
   };
 
-  function handleSaveSupplier(e: React.FormEvent) {
+  async function handleSaveSupplier(e: React.FormEvent) {
     e.preventDefault();
     const result = createSupplierSchema().safeParse({
       name: supplierNameInput,
@@ -295,18 +306,20 @@ export default function InventoryView() {
     }
 
     setSupplierErrors({});
-    if (editingSupplier) {
-      void updateSupplier(editingSupplier.id, result.data);
-    } else {
-      void addSupplier(result.data);
-    }
+    const ok = editingSupplier
+      ? await updateSupplier(editingSupplier.id, result.data)
+      : await addSupplier(result.data);
 
-    setSupplierFormOpen(false);
+    if (ok) setSupplierFormOpen(false);
   }
 
-  function confirmDeleteSupplier() {
-    if (deletingSupplier) void removeSupplier(deletingSupplier.id);
-    setSupplierDeleteOpen(false);
+  async function confirmDeleteSupplier() {
+    if (!deletingSupplier) {
+      setSupplierDeleteOpen(false);
+      return;
+    }
+    const ok = await removeSupplier(deletingSupplier.id);
+    if (ok) setSupplierDeleteOpen(false);
   }
 
   // Menu Item Dialog States
@@ -358,7 +371,7 @@ export default function InventoryView() {
     setMenuDeleteOpen(true);
   };
 
-  function handleSaveMenu(e: React.FormEvent) {
+  async function handleSaveMenu(e: React.FormEvent) {
     e.preventDefault();
     const result = createMenuSchema().safeParse({
       name: menuName,
@@ -381,21 +394,26 @@ export default function InventoryView() {
 
     setMenuErrors({});
 
-    if (editingMenu) {
-      void updateMenuItem(editingMenu.id, {
-        id: editingMenu.id,
-        ...result.data,
-      });
-    } else {
-      void addMenuItem({ id: "", ...result.data });
+    const ok = editingMenu
+      ? await updateMenuItem(editingMenu.id, {
+          id: editingMenu.id,
+          ...result.data,
+        })
+      : await addMenuItem({ id: "", ...result.data });
+
+    if (ok) {
+      setMenuFormOpen(false);
+      handleRemoveImage();
     }
-    setMenuFormOpen(false);
-    handleRemoveImage();
   }
 
-  function confirmDeleteMenu() {
-    if (deletingMenu) void removeMenuItem(deletingMenu.id);
-    setMenuDeleteOpen(false);
+  async function confirmDeleteMenu() {
+    if (!deletingMenu) {
+      setMenuDeleteOpen(false);
+      return;
+    }
+    const ok = await removeMenuItem(deletingMenu.id);
+    if (ok) setMenuDeleteOpen(false);
   }
 
   // Helpers
@@ -498,6 +516,7 @@ export default function InventoryView() {
 
   return (
     <div className="bg-[radial-gradient(circle,var(--color-border)_1px,transparent_1px)] bg-size-[24px_24px] min-h-screen">
+      <h1 className="sr-only">Inventory</h1>
       <Tabs
         value={tab}
         onValueChange={(v) => setTab(String(v))}
@@ -606,7 +625,7 @@ export default function InventoryView() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="rounded-full bg-red-500/15 text-red-700 hover:bg-red-500/25"
+                  className="rounded-full bg-red-500/15 text-red-700 hover:bg-red-500/25 dark:text-red-400"
                   onClick={() => {
                     setStatusFilter(["low", "out"]);
                     setItemsPage(1);
@@ -616,7 +635,7 @@ export default function InventoryView() {
                 </Button>
               )}
 
-              <ViewToggle view={view} onChange={setView} />
+              <ViewToggleComponent view={view} onChange={setView} />
             </div>
           </div>
 
@@ -775,7 +794,7 @@ export default function InventoryView() {
             </div>
           )}
 
-          <PaginationFooter
+          <PaginationFooterComponent
             page={itemsPage}
             pageSize={PAGE_SIZE}
             total={itemsTotal}
@@ -900,7 +919,7 @@ export default function InventoryView() {
             </div>
           )}
 
-          <PaginationFooter
+          <PaginationFooterComponent
             page={suppliersPage}
             pageSize={PAGE_SIZE}
             total={suppliersTotal}
@@ -941,7 +960,7 @@ export default function InventoryView() {
             )}
 
             <div className="ml-auto flex items-center gap-2">
-              <ViewToggle view={view} onChange={setView} />
+              <ViewToggleComponent view={view} onChange={setView} />
             </div>
           </div>
 
@@ -1088,7 +1107,7 @@ export default function InventoryView() {
             </div>
           )}
 
-          <PaginationFooter
+          <PaginationFooterComponent
             page={menuPage}
             pageSize={PAGE_SIZE}
             total={menuTotal}
@@ -1590,113 +1609,6 @@ export default function InventoryView() {
           )}
         </SheetContent>
       </Sheet>
-    </div>
-  );
-}
-
-/* -------------------------------------------------------------------------- */
-/* Helpers                                                                    */
-/* -------------------------------------------------------------------------- */
-function ViewToggle({
-  view,
-  onChange,
-}: {
-  view: "list" | "card";
-  onChange: (next: "list" | "card") => void;
-}) {
-  return (
-    <div
-      role="group"
-      aria-label="View"
-      className="flex items-center rounded-lg border bg-muted p-0.5"
-    >
-      {(
-        [
-          { key: "list", label: "List view", icon: List },
-          { key: "card", label: "Card view", icon: LayoutGrid },
-        ] as const
-      ).map(({ key, label, icon: Icon }) => (
-        <Button
-          key={key}
-          variant={view === key ? "default" : "ghost"}
-          size="icon"
-          className="size-7"
-          aria-label={label}
-          aria-pressed={view === key}
-          onClick={() => onChange(key)}
-        >
-          <Icon className="size-4" />
-        </Button>
-      ))}
-    </div>
-  );
-}
-
-function PaginationFooter({
-  page,
-  pageSize,
-  total,
-  onPageChange,
-}: {
-  page: number;
-  pageSize: number;
-  total: number;
-  onPageChange: (next: number) => void;
-}) {
-  if (total === 0) return null;
-
-  const pageCount = Math.max(1, Math.ceil(total / pageSize));
-  const currentPage = Math.min(page, pageCount);
-  const start = (currentPage - 1) * pageSize;
-  const end = Math.min(start + pageSize, total);
-  const firstBtn = Math.max(1, Math.min(currentPage - 2, pageCount - 4));
-  const buttons = Array.from(
-    { length: Math.min(5, pageCount) },
-    (_, i) => firstBtn + i,
-  );
-
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
-      <span className="tabular-nums">
-        Showing {start + 1}–{end} of {total}
-      </span>
-      {pageCount > 1 && (
-        <div className="flex items-center gap-1">
-          <Button
-            variant="outline"
-            size="icon"
-            className="size-8"
-            disabled={currentPage === 1}
-            onClick={() => onPageChange(currentPage - 1)}
-            aria-label="Previous page"
-          >
-            ‹
-          </Button>
-          {buttons.map((p) => (
-            <Button
-              key={p}
-              variant={p === currentPage ? "default" : "outline"}
-              size="icon"
-              className="size-8"
-              onClick={() => onPageChange(p)}
-              aria-label={`Page ${p}`}
-              aria-current={p === currentPage ? "page" : undefined}
-            >
-              {p}
-            </Button>
-          ))}
-          <Button
-            variant="outline"
-            size="icon"
-            className="size-8"
-            disabled={currentPage === pageCount}
-            onClick={() => onPageChange(currentPage + 1)}
-            aria-label="Next page"
-          >
-            ›
-          </Button>
-        </div>
-      )}
     </div>
   );
 }

@@ -5,15 +5,16 @@ import {
   Bell,
   Check,
   CheckCheck,
-  LayoutGrid,
-  List,
   RefreshCw,
   Search,
 } from "lucide-react";
 
 import { useNotifications } from "@/hooks/useNotifications";
+import { useAuth } from "@/stores/AuthStore";
 import type { Notification } from "@/types/Notification";
 import { cn } from "@/lib/utils";
+import ViewToggleComponent from "@/components/ViewToggleComponent";
+import PaginationFooterComponent from "@/components/PaginationFooterComponent";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,10 +31,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 const PAGE_SIZE = 10;
 
 const TYPE_BADGE: Record<string, string> = {
-  system: "bg-blue-500/15 text-blue-700 dark:text-blue-400",
-  security: "bg-red-500/15 text-red-700 dark:text-red-400",
-  billing: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
-  order: "bg-purple-500/15 text-purple-700 dark:text-purple-400",
+  order_update: "bg-blue-500/15 text-blue-700 dark:text-blue-400",
+  order_cancelled: "bg-red-500/15 text-red-700 dark:text-red-400",
+  reservation_update: "bg-purple-500/15 text-purple-700 dark:text-purple-400",
+  reservation_cancelled: "bg-red-500/15 text-red-700 dark:text-red-400",
+  inventory_alert: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
+  low_stock_alert: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
+  out_of_stock_alert: "bg-red-500/15 text-red-700 dark:text-red-400",
 };
 
 function formatDateTime(value?: string | Date | null) {
@@ -94,14 +98,20 @@ function formatTypeText(type: string) {
 }
 
 export default function NotificationsView() {
+  const { user } = useAuth();
   const {
     notifications,
     unreadCount,
+    isPolling,
+    secondsUntilPoll,
     markRead,
     markAllRead,
     refresh,
     loadMoreNotifications,
-  } = useNotifications();
+  } = useNotifications({
+    enabled: !!user && user.role?.toLowerCase() !== "guest",
+    userId: user?.id,
+  });
 
   const [tab, setTab] = useState<"all" | "unread" | "read">("all");
   const [query, setQuery] = useState("");
@@ -110,7 +120,10 @@ export default function NotificationsView() {
   const [page, setPage] = useState(1);
   const [refreshing, setRefreshing] = useState(false);
 
-  const readCount = Math.max(0, notifications.length - unreadCount);
+  const readCount = useMemo(
+    () => notifications.filter((item) => item.status === "read").length,
+    [notifications],
+  );
 
   const availableTypes = useMemo(() => {
     const set = new Set<string>();
@@ -144,7 +157,6 @@ export default function NotificationsView() {
   const currentPage = Math.min(page, pageCount);
   const start = (currentPage - 1) * PAGE_SIZE;
   const pageRows = rows.slice(start, start + PAGE_SIZE);
-  const pageButtons = Array.from({ length: pageCount }, (_, idx) => idx + 1);
 
   const clearFilters = () => {
     setQuery("");
@@ -163,6 +175,7 @@ export default function NotificationsView() {
 
   return (
     <div className="bg-[radial-gradient(circle,var(--color-border)_1px,transparent_1px)] bg-size-[24px_24px] min-h-screen">
+      <h1 className="sr-only">Notifications</h1>
       <Tabs
         value={tab}
         onValueChange={(value) => {
@@ -203,15 +216,26 @@ export default function NotificationsView() {
           </TabsList>
 
           <div className="flex items-center gap-2">
+            <span
+              className="hidden items-center gap-1.5 text-xs tabular-nums text-muted-foreground sm:inline-flex"
+              aria-live="polite"
+            >
+              {isPolling || refreshing
+                ? "Syncing..."
+                : `Next sync in ${secondsUntilPoll}s`}
+            </span>
             <Button
               variant="outline"
               size="sm"
               className="cursor-pointer"
-              disabled={refreshing}
+              disabled={refreshing || isPolling}
               onClick={handleRefresh}
             >
               <RefreshCw
-                className={cn("size-4", refreshing && "animate-spin")}
+                className={cn(
+                  "size-4",
+                  (refreshing || isPolling) && "animate-spin",
+                )}
               />
               Refresh
             </Button>
@@ -295,30 +319,7 @@ export default function NotificationsView() {
                 </Button>
               )}
 
-              <div
-                role="group"
-                aria-label="View"
-                className="flex items-center rounded-lg border bg-muted p-0.5"
-              >
-                {(
-                  [
-                    { key: "list", label: "List view", icon: List },
-                    { key: "card", label: "Card view", icon: LayoutGrid },
-                  ] as const
-                ).map(({ key, label, icon: Icon }) => (
-                  <Button
-                    key={key}
-                    variant={view === key ? "default" : "ghost"}
-                    size="icon"
-                    className="size-7"
-                    aria-label={label}
-                    aria-pressed={view === key}
-                    onClick={() => setView(key)}
-                  >
-                    <Icon className="size-4" />
-                  </Button>
-                ))}
-              </div>
+              <ViewToggleComponent view={view} onChange={setView} />
             </div>
           </div>
 
@@ -506,7 +507,7 @@ export default function NotificationsView() {
                             "bg-muted text-foreground",
                         )}
                       >
-                        {type}
+                        {formatTypeText(type)}
                       </Badge>
                       <span className="text-xs text-muted-foreground">
                         {formatDateTime(
@@ -534,65 +535,21 @@ export default function NotificationsView() {
             </div>
           )}
 
-          {rows.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
-              <span className="tabular-nums">
-                Showing {start + 1}–{start + pageRows.length} of {rows.length}
-              </span>
-
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={loadMoreNotifications}
-                >
-                  Load more
-                </Button>
-
-                {pageCount > 1 && (
-                  <div className="flex items-center gap-1">
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      className="size-8"
-                      disabled={currentPage === 1}
-                      onClick={() => setPage(currentPage - 1)}
-                      aria-label="Previous page"
-                    >
-                      ‹
-                    </Button>
-                    {pageButtons.map((pageNumber) => (
-                      <Button
-                        key={pageNumber}
-                        variant={
-                          pageNumber === currentPage ? "default" : "outline"
-                        }
-                        size="icon"
-                        className="size-8"
-                        onClick={() => setPage(pageNumber)}
-                        aria-label={`Page ${pageNumber}`}
-                        aria-current={
-                          pageNumber === currentPage ? "page" : undefined
-                        }
-                      >
-                        {pageNumber}
-                      </Button>
-                    ))}
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      className="size-8"
-                      disabled={currentPage === pageCount}
-                      onClick={() => setPage(currentPage + 1)}
-                      aria-label="Next page"
-                    >
-                      ›
-                    </Button>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
+          <PaginationFooterComponent
+            page={currentPage}
+            pageSize={PAGE_SIZE}
+            total={rows.length}
+            onPageChange={setPage}
+            extraActions={
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={loadMoreNotifications}
+              >
+                Load more
+              </Button>
+            }
+          />
         </TabsContent>
       </Tabs>
     </div>
