@@ -135,6 +135,79 @@ describe("Inventory API Routes (/api/inventory-items)", () => {
       expect(json.statusCounts).toEqual({ "at-par": 2, low: 1, out: 1 });
       expect(json.supplierCounts).toEqual({ s1: 3, s2: 1 });
     });
+
+    test("uses a single DB query for unpaginated, unfiltered requests", async () => {
+      const mockItems = [
+        {
+          id: "i1",
+          name: "Flour",
+          onHand: 10,
+          lowAt: 5,
+          unit: "kg",
+          supplierId: "s1",
+        },
+        {
+          id: "i2",
+          name: "Sugar",
+          onHand: 0,
+          lowAt: 5,
+          unit: "kg",
+          supplierId: "s1",
+        },
+      ];
+
+      const allChain = createSelectChain(mockItems.map((item) => ({ item })));
+      (db.select as jest.Mock).mockReturnValueOnce(allChain);
+
+      const res = await GET(
+        createMockRequest("http://localhost/api/inventory-items"),
+      );
+      const json = await res.json();
+
+      expect(res.status).toBe(200);
+      expect(db.select).toHaveBeenCalledTimes(1);
+      expect(json.items).toEqual(mockItems);
+      expect(json.total).toBe(2);
+      expect(json.totalAll).toBe(2);
+      expect(json.statusCounts).toEqual({ "at-par": 1, low: 0, out: 1 });
+      expect(json.supplierCounts).toEqual({ s1: 2 });
+    });
+
+    test("skips count query for unfiltered paginated requests", async () => {
+      const mockItems = [
+        {
+          id: "i1",
+          name: "Flour",
+          onHand: 10,
+          lowAt: 5,
+          unit: "kg",
+          supplierId: "s1",
+        },
+      ];
+      const facetRows = [
+        { onHand: 10, lowAt: 5, supplierId: "s1" },
+        { onHand: 0, lowAt: 5, supplierId: "s2" },
+      ];
+
+      const facetChain = createSelectChain(facetRows);
+      const pagedChain = createSelectChain(mockItems.map((item) => ({ item })));
+      (db.select as jest.Mock)
+        .mockReturnValueOnce(facetChain)
+        .mockReturnValueOnce(pagedChain);
+
+      const res = await GET(
+        createMockRequest(
+          "http://localhost/api/inventory-items?page=1&pageSize=10",
+        ),
+      );
+      const json = await res.json();
+
+      expect(res.status).toBe(200);
+      expect(db.select).toHaveBeenCalledTimes(2);
+      expect(json.items).toEqual(mockItems);
+      expect(json.total).toBe(2);
+      expect(json.totalAll).toBe(2);
+    });
     test("returns 500 when database query throws", async () => {
       (db.select as jest.Mock).mockImplementationOnce(() => {
         throw new Error("DB connection failed");
@@ -161,7 +234,7 @@ describe("Inventory API Routes (/api/inventory-items)", () => {
         supplierId: "s1",
       };
 
-      const returningMock = jest.fn().mockResolvedValue([newItem]);
+      const returningMock = jest.fn<any>().mockResolvedValue([newItem]);
       const valuesMock = jest
         .fn()
         .mockReturnValue({ returning: returningMock });
@@ -199,7 +272,7 @@ describe("Inventory API Routes (/api/inventory-items)", () => {
         lowAt: 5,
       };
 
-      const returningMock = jest.fn().mockResolvedValue([updatedItem]);
+      const returningMock = jest.fn<any>().mockResolvedValue([updatedItem]);
       const whereMock = jest.fn().mockReturnValue({ returning: returningMock });
       const setMock = jest.fn().mockReturnValue({ where: whereMock });
       (db.update as jest.Mock).mockReturnValue({ set: setMock });
@@ -236,7 +309,7 @@ describe("Inventory API Routes (/api/inventory-items)", () => {
     });
 
     test("deletes inventory item by id and revalidates inventory cache tag", async () => {
-      const whereMock = jest.fn().mockResolvedValue(undefined);
+      const whereMock = jest.fn<any>().mockResolvedValue(undefined);
       (db.delete as jest.Mock).mockReturnValue({ where: whereMock });
 
       const req = createMockRequest(

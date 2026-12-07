@@ -2,10 +2,20 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { BillingAccessError, getBillsApi, recordBillPaymentApi } from "@/lib/api/bills";
+import { Input } from "@/components/ui/input";
+import {
+  BillingAccessError,
+  getBillsApi,
+  recordBillPaymentApi,
+} from "@/lib/api/bills";
 import { getGuestBills, guestAmounts, splitBillEvenly } from "@/lib/billing";
 import { cn, money } from "@/lib/utils";
-import type { Bill, BillItem, RecordBillPaymentInput, SplitMode } from "@/types/Bill";
+import type {
+  Bill,
+  BillItem,
+  RecordBillPaymentInput,
+  SplitMode,
+} from "@/types/Bill";
 import BillingSkeleton from "@/components/BillingSkeleton";
 
 function BillLines({ items }: { items: BillItem[] }) {
@@ -34,7 +44,9 @@ function BillDetails({
   busy: boolean;
   onPay: (input: RecordBillPaymentInput) => Promise<void>;
 }) {
-  const [splitMode, setSplitMode] = useState<SplitMode>(bill.splitMode ?? "even");
+  const [splitMode, setSplitMode] = useState<SplitMode>(
+    bill.splitMode ?? "even",
+  );
   const [amountInputs, setAmountInputs] = useState<Record<number, string>>({});
   const [guestCountInput, setGuestCountInput] = useState(
     String(bill.guestCount),
@@ -71,7 +83,10 @@ function BillDetails({
         if (!/^\d+(?:\.\d{1,2})?$/.test(value)) return NaN;
         return Math.round(Number(value) * 100);
       });
-      customAmounts = [...amounts, bill.totalCents - amounts.reduce((sum, cents) => sum + cents, 0)];
+      customAmounts = [
+        ...amounts,
+        bill.totalCents - amounts.reduce((sum, cents) => sum + cents, 0),
+      ];
     }
     shares = guestAmounts(preview, splitMode, customAmounts);
     if (splitMode === "guest") guestBills = getGuestBills(preview);
@@ -126,7 +141,7 @@ function BillDetails({
       <div className="flex flex-wrap items-end gap-4">
         <label className="space-y-2 text-sm">
           <span className="block">Guests</span>
-          <input
+          <Input
             aria-label="Guest count"
             type="number"
             min="1"
@@ -135,10 +150,10 @@ function BillDetails({
             disabled={busy || isPaid || started}
             value={guestCountInput}
             onChange={(event) => setGuestCountInput(event.target.value)}
-            className="h-10 w-24 rounded-lg border bg-background px-3"
+            className="w-24"
           />
         </label>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button
             type="button"
             variant={splitMode === "even" ? "default" : "outline"}
@@ -157,14 +172,23 @@ function BillDetails({
           >
             By guest
           </Button>
-          <Button type="button" variant={splitMode === "amount" ? "default" : "outline"}
-            aria-pressed={splitMode === "amount"} disabled={busy || started || isPaid}
-            onClick={() => setSplitMode("amount")}>By amount</Button>
+          <Button
+            type="button"
+            variant={splitMode === "amount" ? "default" : "outline"}
+            aria-pressed={splitMode === "amount"}
+            disabled={busy || started || isPaid}
+            onClick={() => setSplitMode("amount")}
+          >
+            By amount
+          </Button>
         </div>
       </div>
 
       {splitMode === "guest" && validGuests && !isPaid && (
-        <fieldset disabled={busy || started} className="space-y-3 rounded-lg border p-4">
+        <fieldset
+          disabled={busy || started}
+          className="space-y-3 rounded-lg border p-4"
+        >
           <legend className="px-1 text-sm font-medium">
             Assign items to guests
           </legend>
@@ -191,7 +215,7 @@ function BillDetails({
                         : Number(event.target.value),
                   }))
                 }
-                className="h-10 rounded-lg border bg-background px-3"
+                className="h-9 rounded-md border border-input bg-background px-3 text-sm shadow-xs"
               >
                 <option value="">Unassigned</option>
                 {Array.from({ length: guestCount }, (_, index) => (
@@ -206,16 +230,34 @@ function BillDetails({
       )}
       {splitMode === "amount" && validGuests && !started && !isPaid && (
         <fieldset disabled={busy} className="space-y-2 rounded-lg border p-4">
-          <legend className="px-1 text-sm font-medium">Guest payments (USD)</legend>
-          {splitBillEvenly(bill.totalCents, guestCount).slice(0, -1).map((cents, index) => (
-            <label key={index} className="flex items-center justify-between gap-4">
-              Guest {index + 1} amount
-              <input type="text" inputMode="decimal" className="w-24 rounded-lg border px-2 py-1"
-                value={amountInputs[index] ?? (cents / 100).toFixed(2)}
-                onChange={event => setAmountInputs({ ...amountInputs, [index]: event.target.value })} />
-            </label>
-          ))}
-          <p className="text-sm text-muted-foreground">Guest {guestCount} pays the remaining amount.</p>
+          <legend className="px-1 text-sm font-medium">
+            Guest payments (USD)
+          </legend>
+          {splitBillEvenly(bill.totalCents, guestCount)
+            .slice(0, -1)
+            .map((cents, index) => (
+              <label
+                key={index}
+                className="flex items-center justify-between gap-4"
+              >
+                Guest {index + 1} amount
+                <Input
+                  type="text"
+                  inputMode="decimal"
+                  className="w-24"
+                  value={amountInputs[index] ?? (cents / 100).toFixed(2)}
+                  onChange={(event) =>
+                    setAmountInputs({
+                      ...amountInputs,
+                      [index]: event.target.value,
+                    })
+                  }
+                />
+              </label>
+            ))}
+          <p className="text-sm text-muted-foreground">
+            Guest {guestCount} pays the remaining amount.
+          </p>
         </fieldset>
       )}
       {splitError && (
@@ -253,8 +295,16 @@ function BillDetails({
         </div>
       )}
       <footer className="space-y-4 border-t pt-4">
-        <p className="flex justify-between"><span>Subtotal before tax</span><span>{money.format((bill.totalCents - (bill.taxCents ?? 0)) / 100)}</span></p>
-        <p className="flex justify-between"><span>Tax</span><span>{money.format((bill.taxCents ?? 0) / 100)}</span></p>
+        <p className="flex justify-between">
+          <span>Subtotal before tax</span>
+          <span>
+            {money.format((bill.totalCents - (bill.taxCents ?? 0)) / 100)}
+          </span>
+        </p>
+        <p className="flex justify-between">
+          <span>Tax</span>
+          <span>{money.format((bill.taxCents ?? 0) / 100)}</span>
+        </p>
         <p className="flex justify-between text-lg font-semibold">
           <span>Total</span>
           <span>{money.format(bill.totalCents / 100)}</span>
@@ -265,19 +315,39 @@ function BillDetails({
               Split {guestCount} {guestCount === 1 ? "way" : "ways"}
             </p>
             {shares.map((amount, index) => (
-              <div key={index} className="flex items-center justify-between gap-2">
+              <div
+                key={index}
+                className="flex items-center justify-between gap-2"
+              >
                 <span>Guest {index + 1}</span>
                 <span>{money.format(amount / 100)}</span>
                 {!isPaid && amount > 0 && (
-                  <Button type="button" variant="outline"
-                    disabled={busy || Boolean(bill.guestChecks?.[index]?.paidAt)}
-                    onClick={() => void onPay({
-                      tableNumber: bill.tableNumber, orderIds: bill.orderIds, expectedTotalCents: bill.totalCents,
-                      guestCount, guestAssignments: paymentAssignments, splitMode, guestNumber: index + 1,
-                      guestAmountsCents: splitMode === "amount" && !started ? shares : undefined,
-                      billId: started ? bill.id : undefined,
-                    })}>
-                    {bill.guestChecks?.[index]?.paidAt ? "Paid" : `Pay guest ${index + 1}`}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={
+                      busy || Boolean(bill.guestChecks?.[index]?.paidAt)
+                    }
+                    onClick={() =>
+                      void onPay({
+                        tableNumber: bill.tableNumber,
+                        orderIds: bill.orderIds,
+                        expectedTotalCents: bill.totalCents,
+                        guestCount,
+                        guestAssignments: paymentAssignments,
+                        splitMode,
+                        guestNumber: index + 1,
+                        guestAmountsCents:
+                          splitMode === "amount" && !started
+                            ? shares
+                            : undefined,
+                        billId: started ? bill.id : undefined,
+                      })
+                    }
+                  >
+                    {bill.guestChecks?.[index]?.paidAt
+                      ? "Paid"
+                      : `Pay guest ${index + 1}`}
                   </Button>
                 )}
               </div>
@@ -286,13 +356,21 @@ function BillDetails({
         )}
         <div className="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-sm text-muted-foreground">
-            {started && !isPaid ? `Balance due ${money.format((bill.balanceCents ?? 0) / 100)}` : isPaid
-              ? "Full payment recorded."
-              : "Mark as paid once the full payment has been received."}
+            {started && !isPaid
+              ? `Balance due ${money.format((bill.balanceCents ?? 0) / 100)}`
+              : isPaid
+                ? "Full payment recorded."
+                : "Mark as paid once the full payment has been received."}
           </p>
           <Button
             type="button"
-            disabled={isPaid || started || busy || !validGuests || bill.items.length === 0}
+            disabled={
+              isPaid ||
+              started ||
+              busy ||
+              !validGuests ||
+              bill.items.length === 0
+            }
             onClick={() =>
               void onPay({
                 tableNumber: bill.tableNumber,
@@ -370,11 +448,11 @@ export default function BillingView() {
   return (
     <section
       aria-label="Billing"
-      className="min-h-[calc(100dvh-6rem)] space-y-6 rounded-xl bg-background p-4 text-foreground sm:p-6 bg-[radial-gradient(circle,var(--color-border)_1px,transparent_1px)] bg-size-[24px_24px]"
+      className="min-h-screen space-y-6 bg-[radial-gradient(circle,var(--color-border)_1px,transparent_1px)] bg-size-[24px_24px]"
     >
       <h1 className="sr-only">Billing</h1>
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex gap-2">
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-2">
           {(["unpaid", "paid"] as const).map((status) => (
             <Button
               key={status}
@@ -435,12 +513,14 @@ export default function BillingView() {
               </Button>
             ))}
           </aside>
-          <BillDetails
-            key={bill.id + ":" + bill.orderIds.join(",")}
-            bill={bill}
-            busy={saving}
-            onPay={markAsPaid}
-          />
+          <div className="min-w-0">
+            <BillDetails
+              key={bill.id + ":" + bill.orderIds.join(",")}
+              bill={bill}
+              busy={saving}
+              onPay={markAsPaid}
+            />
+          </div>
         </div>
       ) : (
         !error && (

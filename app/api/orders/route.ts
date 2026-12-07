@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { unstable_cache, revalidateTag } from "next/cache";
 import { db } from "@/lib/db/index";
+import { createNotifications } from "@/lib/db/notifications";
 import {
   orders,
   orderItems,
@@ -8,29 +9,46 @@ import {
   menuInventoryItems,
   inventoryItems,
   billPaymentOrders,
-  notifications,
 } from "@/lib/db/schema";
-import { eq, desc, inArray, sql } from "drizzle-orm";
+import { asc, eq, desc, ilike, inArray, or, sql } from "drizzle-orm";
 import { getCancellationBlockReason } from "@/lib/db/order-cancellation";
 import { canReadKitchenNotes } from "@/lib/auth/orders";
-import { MAX_ORDER_NOTE_LENGTH, type OrderInventoryDeduction } from "@/types/Order";
+import {
+  MAX_ORDER_NOTE_LENGTH,
+  type OrderInventoryDeduction,
+} from "@/types/Order";
 import type { NotificationType } from "@/types/Notification";
 import { INVENTORY_CACHE_TAG } from "@/app/api/inventory-items/route";
+import { MENU_CACHE_TAG } from "@/app/api/menu-items/route";
 
 export const ORDERS_CACHE_TAG = "orders";
-export const MENU_CACHE_TAG = "menu";
+export { MENU_CACHE_TAG };
 
 // Cached DB queries (shared across all users/requests on the server)
 const getCachedMenu = unstable_cache(
-  async () => db.select().from(menuItems),
+  async (q: string = "") => {
+    const escaped = q.replace(/[\\%_]/g, "\\$&");
+    const pattern = `%${escaped}%`;
+    const whereClause = q
+      ? or(
+          ilike(menuItems.name, pattern),
+          ilike(menuItems.desc, pattern),
+          sql`${menuItems.category}::text ILIKE ${pattern}`,
+        )
+      : undefined;
+
+    return db
+      .select()
+      .from(menuItems)
+      .where(whereClause)
+      .orderBy(asc(menuItems.name));
+  },
   ["orders-route-menu"],
   { tags: [MENU_CACHE_TAG], revalidate: 300 }, // Revalidates every 5 mins or on menu mutation
 );
 
 const getCachedOrders = unstable_cache(
   async () => {
-    console.log("DB QUERY (CACHE MISS): orders");
-
     const allOrders = await db
       .select({ order: orders, paidOrderId: billPaymentOrders.orderId })
       .from(orders)
@@ -70,10 +88,29 @@ const getCachedOrders = unstable_cache(
   { tags: [ORDERS_CACHE_TAG], revalidate: 60 }, // Fallback TTL of 60s; immediately purged on writes
 );
 
-export async function GET() {
+export async function GET(request?: Request) {
   try {
+    const url = request?.url ? new URL(request.url) : null;
+    const normalizedQ = url?.searchParams.get("q")?.trim().toLowerCase() ?? "";
+    const menuOnly = url?.searchParams.get("menuOnly") === "1";
+
+    if (menuOnly) {
+      const filteredMenu = await getCachedMenu(normalizedQ);
+      return NextResponse.json(
+        {
+          success: true,
+          menu: filteredMenu,
+        },
+        {
+          headers: {
+            "Cache-Control": "no-store, max-age=0",
+          },
+        },
+      );
+    }
+
     const [allMenuItems, ordersWithItems, showNotes] = await Promise.all([
-      getCachedMenu(),
+      getCachedMenu(normalizedQ),
       getCachedOrders(),
       canReadKitchenNotes(),
     ]);
@@ -130,7 +167,9 @@ export async function POST(request: Request) {
       notes.length > MAX_ORDER_NOTE_LENGTH ||
       notes.includes("\0")
     ) {
-      throw new InvalidOrderError(`Enter a kitchen note of up to ${MAX_ORDER_NOTE_LENGTH} characters.`);
+      throw new InvalidOrderError(
+        `Enter a kitchen note of up to ${MAX_ORDER_NOTE_LENGTH} characters.`,
+      );
     }
     const items: { menuItemId: string; quantity: number }[] = body.items.map(
       (item: unknown) => {
@@ -276,7 +315,7 @@ export async function POST(request: Request) {
       }
 
       if (alerts.length > 0) {
-        await tx.insert(notifications).values(alerts);
+        await createNotifications(alerts, tx);
       }
 
       const [saved] = await tx

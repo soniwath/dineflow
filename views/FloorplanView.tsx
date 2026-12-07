@@ -136,19 +136,27 @@ export default function FloorPlanView() {
   }
 
   async function handleSave(input: TableInput) {
-    if (editing && editing.id) {
-      await updateTable(editing.id, input);
-    } else {
-      await addTable(input);
+    try {
+      if (editing && editing.id) {
+        await updateTable(editing.id, input);
+      } else {
+        await addTable(input);
+      }
+      setFormOpen(false);
+    } catch {
+      // Error toast is already displayed by FloorStore; keep dialog open.
     }
-    setFormOpen(false);
   }
 
   async function handleRemove() {
-    if (editing && editing.id) {
-      await removeTable(editing.id);
+    try {
+      if (editing && editing.id) {
+        await removeTable(editing.id);
+      }
+      setFormOpen(false);
+    } catch {
+      // Error toast is already displayed by FloorStore; keep dialog open.
     }
-    setFormOpen(false);
   }
 
   /* Dragging (edit mode only) */
@@ -204,14 +212,15 @@ export default function FloorPlanView() {
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [loadData]);
 
   if (loading) {
     return <FloorplanSkeleton />;
   }
 
   return (
-    <div className="space-y-4">
+    <div className="min-h-screen space-y-4 bg-[radial-gradient(circle,var(--color-border)_1px,transparent_1px)] bg-size-[24px_24px]">
+      <h1 className="sr-only">Floor plan</h1>
       {/* Zone tabs + edit controls */}
       <div className="flex flex-col lg:flex-row items-end lg:items-center justify-between gap-3">
         <Tabs

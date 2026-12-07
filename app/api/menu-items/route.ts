@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server";
 import { unstable_cache, revalidateTag } from "next/cache";
 import { db } from "@/lib/db/index";
-import { menuItems, menuInventoryItems } from "@/lib/db/schema";
+import { menuItems, menuInventoryItems, menuCategoryEnum } from "@/lib/db/schema";
+
+type MenuCategory = (typeof menuCategoryEnum.enumValues)[number];
+const VALID_CATEGORIES = new Set<string>(menuCategoryEnum.enumValues);
+function toMenuCategory(value: string): MenuCategory {
+  return VALID_CATEGORIES.has(value) ? (value as MenuCategory) : "Starters";
+}
 import { isAuthenticated } from "@/lib/auth/jwt";
 import { and, asc, count, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { saveImage } from "@/lib/save-image";
@@ -27,15 +33,15 @@ const getCachedMenuPage = unstable_cache(
     }
 
     if (categories && categories.length > 0) {
-      conditions.push(inArray(menuItems.category, categories));
+      const validCategories = categories.filter((c): c is MenuCategory =>
+        VALID_CATEGORIES.has(c),
+      );
+      if (validCategories.length > 0) {
+        conditions.push(inArray(menuItems.category, validCategories));
+      }
     }
 
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
-
-    const [[{ total }], [{ totalAll }]] = await Promise.all([
-      db.select({ total: count() }).from(menuItems).where(whereClause),
-      db.select({ totalAll: count() }).from(menuItems),
-    ]);
 
     const baseQuery = db
       .select()
@@ -47,6 +53,24 @@ const getCachedMenuPage = unstable_cache(
       page !== null
         ? await baseQuery.limit(pageSize).offset((page - 1) * pageSize)
         : await baseQuery;
+
+    let total = rows.length;
+    let totalAll = rows.length;
+    if (page !== null || whereClause) {
+      const [{ total: filteredTotal }] = await db
+        .select({ total: count() })
+        .from(menuItems)
+        .where(whereClause);
+      total = filteredTotal;
+      if (whereClause) {
+        const [{ totalAll: unfilteredTotal }] = await db
+          .select({ totalAll: count() })
+          .from(menuItems);
+        totalAll = unfilteredTotal;
+      } else {
+        totalAll = filteredTotal;
+      }
+    }
 
     // Single batched query instead of N+1 queries per menu item
     const ids = rows.map((m) => m.id);
@@ -144,7 +168,7 @@ export async function POST(request: Request) {
     const name = String(body.name ?? "");
     const price = Number(body.price ?? 0);
     const desc = body.desc ? String(body.desc) : null;
-    const category = String(body.category ?? "Starters");
+    const category = toMenuCategory(String(body.category ?? "Starters"));
     const ingredients = parseIngredientsField(body.ingredients);
 
     let imageUrl: string | null = null;
@@ -218,7 +242,7 @@ export async function PUT(request: Request) {
     const name = String(body.name ?? "");
     const price = Number(body.price ?? 0);
     const desc = body.desc ? String(body.desc) : null;
-    const category = String(body.category ?? "Starters");
+    const category = toMenuCategory(String(body.category ?? "Starters"));
     const ingredients = parseIngredientsField(body.ingredients);
 
     let imageUrl: string | undefined;

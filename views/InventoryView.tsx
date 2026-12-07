@@ -20,6 +20,8 @@ import ExpiryCellComponent from "@/components/inventory/ExpiryCellComponent";
 import RowActionsComponent from "@/components/inventory/RowActionsComponent";
 import FilterPopoverComponent from "@/components/inventory/FilterPopoverComponent";
 import StatusBadgeComponent from "@/components/StatusBadgeComponent";
+import ViewToggleComponent from "@/components/ViewToggleComponent";
+import PaginationFooterComponent from "@/components/PaginationFooterComponent";
 import ItemFormComponent from "@/components/inventory/ItemFormComponent";
 import FieldComponent from "@/components/FieldComponent";
 import { Badge } from "@/components/ui/badge";
@@ -45,8 +47,6 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  LayoutGrid,
-  List,
   Plus,
   Search,
   Trash2,
@@ -72,7 +72,13 @@ import {
 const MAX_SIZE_B = 5 * 1024 * 1024;
 const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const PAGE_SIZE = 10;
-const AVAILABLE_CATEGORIES = ["Starters", "Mains", "Desserts", "Beverages"];
+const AVAILABLE_CATEGORIES = [
+  "Starters",
+  "Mains",
+  "Sides",
+  "Desserts",
+  "Beverages",
+];
 
 export default function InventoryView() {
   const {
@@ -106,21 +112,24 @@ export default function InventoryView() {
     loadData,
   } = useInventory();
 
-  const loading = isInventoryLoading || isTabLoading;
+  const loading = isInventoryLoading;
 
   const [tab, setTab] = useState("items");
   const [view, setView] = useState<"list" | "card">("list");
 
   // Per-tab backend filter & pagination state
   const [itemsQuery, setItemsQuery] = useState("");
+  const [isItemsSearching, setIsItemsSearching] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string[]>([]);
   const [supplierFilter, setSupplierFilter] = useState<string[]>([]);
   const [itemsPage, setItemsPage] = useState(1);
 
   const [suppliersQuery, setSuppliersQuery] = useState("");
+  const [isSuppliersSearching, setIsSuppliersSearching] = useState(false);
   const [suppliersPage, setSuppliersPage] = useState(1);
 
   const [menuQuery, setMenuQuery] = useState("");
+  const [isMenuSearching, setIsMenuSearching] = useState(false);
   const [menuCategoryFilter, setMenuCategoryFilter] = useState<string[]>([]);
   const [menuPage, setMenuPage] = useState(1);
 
@@ -143,40 +152,64 @@ export default function InventoryView() {
   const debounce = useRef<NodeJS.Timeout | null>(null);
   // Debounced backend fetching per tab
   useEffect(() => {
+    let cancelled = false;
     if (debounce.current) clearTimeout(debounce.current);
-    debounce.current = setTimeout(() => {
-      void loadItemsPage({
-        page: itemsPage,
-        pageSize: PAGE_SIZE,
-        q: itemsQuery.trim() || undefined,
-        statuses: statusFilter,
-        supplierIds: supplierFilter,
-      });
+    debounce.current = setTimeout(async () => {
+      try {
+        await loadItemsPage({
+          page: itemsPage,
+          pageSize: PAGE_SIZE,
+          q: itemsQuery.trim() || undefined,
+          statuses: statusFilter,
+          supplierIds: supplierFilter,
+        });
+      } finally {
+        if (!cancelled) setIsItemsSearching(false);
+      }
     }, 300);
-    return () => clearTimeout(debounce.current ?? "");
+    return () => {
+      cancelled = true;
+      clearTimeout(debounce.current ?? "");
+    };
   }, [itemsPage, itemsQuery, statusFilter, supplierFilter, loadItemsPage]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadSuppliersPage({
-        page: suppliersPage,
-        pageSize: PAGE_SIZE,
-        q: suppliersQuery.trim() || undefined,
-      });
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        await loadSuppliersPage({
+          page: suppliersPage,
+          pageSize: PAGE_SIZE,
+          q: suppliersQuery.trim() || undefined,
+        });
+      } finally {
+        if (!cancelled) setIsSuppliersSearching(false);
+      }
     }, 250);
-    return () => window.clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [suppliersPage, suppliersQuery, loadSuppliersPage]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadMenuPage({
-        page: menuPage,
-        pageSize: PAGE_SIZE,
-        q: menuQuery.trim() || undefined,
-        categories: menuCategoryFilter,
-      });
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        await loadMenuPage({
+          page: menuPage,
+          pageSize: PAGE_SIZE,
+          q: menuQuery.trim() || undefined,
+          categories: menuCategoryFilter,
+        });
+      } finally {
+        if (!cancelled) setIsMenuSearching(false);
+      }
     }, 250);
-    return () => window.clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [menuPage, menuQuery, menuCategoryFilter, loadMenuPage]);
 
   // Inventory Dialog States
@@ -230,15 +263,20 @@ export default function InventoryView() {
     setDeleteOpen(true);
   };
 
-  function handleSave(input: ItemInput) {
-    if (editing) void updateItem(editing.id, input);
-    else void addItem(input);
-    setFormOpen(false);
+  async function handleSave(input: ItemInput) {
+    const ok = editing
+      ? await updateItem(editing.id, input)
+      : await addItem(input);
+    if (ok) setFormOpen(false);
   }
 
-  function confirmDelete() {
-    if (deleting) void removeItem(deleting.id);
-    setDeleteOpen(false);
+  async function confirmDelete() {
+    if (!deleting) {
+      setDeleteOpen(false);
+      return;
+    }
+    const ok = await removeItem(deleting.id);
+    if (ok) setDeleteOpen(false);
   }
 
   // Supplier Dialog States
@@ -276,7 +314,7 @@ export default function InventoryView() {
     setSupplierDeleteOpen(true);
   };
 
-  function handleSaveSupplier(e: React.FormEvent) {
+  async function handleSaveSupplier(e: React.FormEvent) {
     e.preventDefault();
     const result = createSupplierSchema().safeParse({
       name: supplierNameInput,
@@ -295,18 +333,20 @@ export default function InventoryView() {
     }
 
     setSupplierErrors({});
-    if (editingSupplier) {
-      void updateSupplier(editingSupplier.id, result.data);
-    } else {
-      void addSupplier(result.data);
-    }
+    const ok = editingSupplier
+      ? await updateSupplier(editingSupplier.id, result.data)
+      : await addSupplier(result.data);
 
-    setSupplierFormOpen(false);
+    if (ok) setSupplierFormOpen(false);
   }
 
-  function confirmDeleteSupplier() {
-    if (deletingSupplier) void removeSupplier(deletingSupplier.id);
-    setSupplierDeleteOpen(false);
+  async function confirmDeleteSupplier() {
+    if (!deletingSupplier) {
+      setSupplierDeleteOpen(false);
+      return;
+    }
+    const ok = await removeSupplier(deletingSupplier.id);
+    if (ok) setSupplierDeleteOpen(false);
   }
 
   // Menu Item Dialog States
@@ -358,7 +398,7 @@ export default function InventoryView() {
     setMenuDeleteOpen(true);
   };
 
-  function handleSaveMenu(e: React.FormEvent) {
+  async function handleSaveMenu(e: React.FormEvent) {
     e.preventDefault();
     const result = createMenuSchema().safeParse({
       name: menuName,
@@ -381,21 +421,26 @@ export default function InventoryView() {
 
     setMenuErrors({});
 
-    if (editingMenu) {
-      void updateMenuItem(editingMenu.id, {
-        id: editingMenu.id,
-        ...result.data,
-      });
-    } else {
-      void addMenuItem({ id: "", ...result.data });
+    const ok = editingMenu
+      ? await updateMenuItem(editingMenu.id, {
+          id: editingMenu.id,
+          ...result.data,
+        })
+      : await addMenuItem({ id: "", ...result.data });
+
+    if (ok) {
+      setMenuFormOpen(false);
+      handleRemoveImage();
     }
-    setMenuFormOpen(false);
-    handleRemoveImage();
   }
 
-  function confirmDeleteMenu() {
-    if (deletingMenu) void removeMenuItem(deletingMenu.id);
-    setMenuDeleteOpen(false);
+  async function confirmDeleteMenu() {
+    if (!deletingMenu) {
+      setMenuDeleteOpen(false);
+      return;
+    }
+    const ok = await removeMenuItem(deletingMenu.id);
+    if (ok) setMenuDeleteOpen(false);
   }
 
   // Helpers
@@ -498,6 +543,7 @@ export default function InventoryView() {
 
   return (
     <div className="bg-[radial-gradient(circle,var(--color-border)_1px,transparent_1px)] bg-size-[24px_24px] min-h-screen">
+      <h1 className="sr-only">Inventory</h1>
       <Tabs
         value={tab}
         onValueChange={(v) => setTab(String(v))}
@@ -566,13 +612,20 @@ export default function InventoryView() {
               <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 placeholder="Search ingredients or suppliers"
-                className="pl-9"
+                className={cn("pl-9", isItemsSearching && "pr-9")}
                 value={itemsQuery}
                 onChange={(e) => {
                   setItemsQuery(e.target.value);
                   setItemsPage(1);
+                  setIsItemsSearching(true);
                 }}
               />
+              {isItemsSearching && (
+                <Loader2
+                  aria-label="Searching items"
+                  className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground"
+                />
+              )}
             </div>
 
             <FilterPopoverComponent
@@ -606,7 +659,7 @@ export default function InventoryView() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="rounded-full bg-red-500/15 text-red-700 hover:bg-red-500/25"
+                  className="rounded-full bg-red-500/15 text-red-700 hover:bg-red-500/25 dark:text-red-400"
                   onClick={() => {
                     setStatusFilter(["low", "out"]);
                     setItemsPage(1);
@@ -616,7 +669,7 @@ export default function InventoryView() {
                 </Button>
               )}
 
-              <ViewToggle view={view} onChange={setView} />
+              <ViewToggleComponent view={view} onChange={setView} />
             </div>
           </div>
 
@@ -775,7 +828,7 @@ export default function InventoryView() {
             </div>
           )}
 
-          <PaginationFooter
+          <PaginationFooterComponent
             page={itemsPage}
             pageSize={PAGE_SIZE}
             total={itemsTotal}
@@ -790,13 +843,20 @@ export default function InventoryView() {
               <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 placeholder="Search suppliers by name, email, or phone"
-                className="pl-9"
+                className={cn("pl-9", isSuppliersSearching && "pr-9")}
                 value={suppliersQuery}
                 onChange={(e) => {
                   setSuppliersQuery(e.target.value);
                   setSuppliersPage(1);
+                  setIsSuppliersSearching(true);
                 }}
               />
+              {isSuppliersSearching && (
+                <Loader2
+                  aria-label="Searching suppliers"
+                  className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground"
+                />
+              )}
             </div>
 
             {supplierFiltersActive && (
@@ -900,7 +960,7 @@ export default function InventoryView() {
             </div>
           )}
 
-          <PaginationFooter
+          <PaginationFooterComponent
             page={suppliersPage}
             pageSize={PAGE_SIZE}
             total={suppliersTotal}
@@ -915,13 +975,20 @@ export default function InventoryView() {
               <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 placeholder="Search dishes or categories"
-                className="pl-9"
+                className={cn("pl-9", isMenuSearching && "pr-9")}
                 value={menuQuery}
                 onChange={(e) => {
                   setMenuQuery(e.target.value);
                   setMenuPage(1);
+                  setIsMenuSearching(true);
                 }}
               />
+              {isMenuSearching && (
+                <Loader2
+                  aria-label="Searching menu catalog"
+                  className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground"
+                />
+              )}
             </div>
 
             <FilterPopoverComponent
@@ -941,7 +1008,7 @@ export default function InventoryView() {
             )}
 
             <div className="ml-auto flex items-center gap-2">
-              <ViewToggle view={view} onChange={setView} />
+              <ViewToggleComponent view={view} onChange={setView} />
             </div>
           </div>
 
@@ -1088,7 +1155,7 @@ export default function InventoryView() {
             </div>
           )}
 
-          <PaginationFooter
+          <PaginationFooterComponent
             page={menuPage}
             pageSize={PAGE_SIZE}
             total={menuTotal}
@@ -1590,113 +1657,6 @@ export default function InventoryView() {
           )}
         </SheetContent>
       </Sheet>
-    </div>
-  );
-}
-
-/* -------------------------------------------------------------------------- */
-/* Helpers                                                                    */
-/* -------------------------------------------------------------------------- */
-function ViewToggle({
-  view,
-  onChange,
-}: {
-  view: "list" | "card";
-  onChange: (next: "list" | "card") => void;
-}) {
-  return (
-    <div
-      role="group"
-      aria-label="View"
-      className="flex items-center rounded-lg border bg-muted p-0.5"
-    >
-      {(
-        [
-          { key: "list", label: "List view", icon: List },
-          { key: "card", label: "Card view", icon: LayoutGrid },
-        ] as const
-      ).map(({ key, label, icon: Icon }) => (
-        <Button
-          key={key}
-          variant={view === key ? "default" : "ghost"}
-          size="icon"
-          className="size-7"
-          aria-label={label}
-          aria-pressed={view === key}
-          onClick={() => onChange(key)}
-        >
-          <Icon className="size-4" />
-        </Button>
-      ))}
-    </div>
-  );
-}
-
-function PaginationFooter({
-  page,
-  pageSize,
-  total,
-  onPageChange,
-}: {
-  page: number;
-  pageSize: number;
-  total: number;
-  onPageChange: (next: number) => void;
-}) {
-  if (total === 0) return null;
-
-  const pageCount = Math.max(1, Math.ceil(total / pageSize));
-  const currentPage = Math.min(page, pageCount);
-  const start = (currentPage - 1) * pageSize;
-  const end = Math.min(start + pageSize, total);
-  const firstBtn = Math.max(1, Math.min(currentPage - 2, pageCount - 4));
-  const buttons = Array.from(
-    { length: Math.min(5, pageCount) },
-    (_, i) => firstBtn + i,
-  );
-
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
-      <span className="tabular-nums">
-        Showing {start + 1}–{end} of {total}
-      </span>
-      {pageCount > 1 && (
-        <div className="flex items-center gap-1">
-          <Button
-            variant="outline"
-            size="icon"
-            className="size-8"
-            disabled={currentPage === 1}
-            onClick={() => onPageChange(currentPage - 1)}
-            aria-label="Previous page"
-          >
-            ‹
-          </Button>
-          {buttons.map((p) => (
-            <Button
-              key={p}
-              variant={p === currentPage ? "default" : "outline"}
-              size="icon"
-              className="size-8"
-              onClick={() => onPageChange(p)}
-              aria-label={`Page ${p}`}
-              aria-current={p === currentPage ? "page" : undefined}
-            >
-              {p}
-            </Button>
-          ))}
-          <Button
-            variant="outline"
-            size="icon"
-            className="size-8"
-            disabled={currentPage === pageCount}
-            onClick={() => onPageChange(currentPage + 1)}
-            aria-label="Next page"
-          >
-            ›
-          </Button>
-        </div>
-      )}
     </div>
   );
 }

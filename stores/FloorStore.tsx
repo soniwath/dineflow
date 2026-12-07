@@ -110,6 +110,7 @@ export function FloorProvider({ children }: { children: ReactNode }) {
             : "Failed to add table. Please try again.",
         );
         loadData(); // Revert on failure
+        throw error;
       }
     },
     [tables, loadData],
@@ -149,6 +150,7 @@ export function FloorProvider({ children }: { children: ReactNode }) {
             : "Failed to update table. Please try again.",
         );
         loadData(); // Revert on failure
+        throw error;
       }
     },
     [tables, updateTableLocal, loadData],
@@ -156,7 +158,10 @@ export function FloorProvider({ children }: { children: ReactNode }) {
 
   const saveAllTables = useCallback(async () => {
     try {
-      await bulkUpdateFloorTablesApi(tables);
+      const persisted = tables.filter(
+        (t): t is FloorTable & { id: string } => Boolean(t.id),
+      );
+      await bulkUpdateFloorTablesApi(persisted);
       toast.success("All tables saved successfully!");
     } catch (error) {
       toast.error(
@@ -213,6 +218,7 @@ export function FloorProvider({ children }: { children: ReactNode }) {
             : "Failed to delete table. Please try again.",
         );
         loadData();
+        throw error;
       }
     },
     [loadData],
